@@ -110,3 +110,9 @@ LDD is mandatory for new development, repair, atomization and patternization, in
 
 This invariant governs implementation and documentation; it does not supersede stricter safety, privacy, licensing, repository-specific constraints or required approval gates.
 <!-- END SYNEXIA-LDD-INVARIANT-1 -->
+
+
+<!-- M3-DCD-LDD-1:2026-12-26 -->
+## M3-DCD-LDD-1 (all modules, bugs, docs, enhancements, proposals)
+Donor discovery and contract comparison precede invention: reuse > compose > bridge > adapt > fork > implement only typed residual gaps. Pin source/licensing/test oracles. Apply M3/MOP + FAQDD + SYNEXIA-LDD + deterministic CPU-first knowledge compilation and Luhn/Sumy navigation; CpuLLM only for bounded untrusted residuals. Drill Project>Module>Package>Class>Method and caller/callee/import closure; scaffold typed WHAT/HOW/WHY/INPUT/OUTPUT/EFFECTS/COST/EXAMPLES stubs, emit safe structured correlation-bound boundary/debug logs, compare failing/working traces, identify first divergence and independently fix one atom. Preserve existing interfaces, tests and stricter nested rules. Independently run diff/lint/compile/test/runtime/privacy/license gates; NOT_RUN != PASS and logs alone do not establish correctness. Prefer small Maven-first typed API/SPI plugins and OpenAPI only for established HTTP routes. Continuously qualify reusable process improvements; deposit permitted source, redacted logs, tests, docs and receipts to GitHub and Drive. No secrets, no unsolicited archives, no unsupported completion claims.
+<!-- /M3-DCD-LDD-1:2026-12-26 -->
