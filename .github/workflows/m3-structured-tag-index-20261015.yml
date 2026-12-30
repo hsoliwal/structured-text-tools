@@ -4,6 +4,8 @@ name: M3 Structured Text Tag Index
 on:
   pull_request:
     paths:
+      - 'Makefile'
+      - 'tests/test_atomic_render.py'
       - 'render-template.py'
       - 'tests/test_tag_index.py'
       - '.github/workflows/m3-structured-tag-index-20261015.yml'
