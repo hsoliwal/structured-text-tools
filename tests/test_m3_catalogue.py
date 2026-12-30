@@ -179,5 +179,74 @@ class IntakeBoundaryTest(unittest.TestCase):
         self.assertEqual("", result.stdout)
 
 
+    def run_raw_cli(self, project, overlay, seed="0"):
+        # Real subprocess, exact owner bytes, no network and no mock decoder.
+        package = self.root / "m3"
+        package.mkdir(exist_ok=True)
+        shutil.copyfile(ROOT / "m3" / "catalogue.py", package / "catalogue.py")
+        (package / "__init__.py").write_bytes(b"")
+        data = self.root / "data"
+        data.mkdir(exist_ok=True)
+        (data / "projects.toml").write_bytes(project)
+        (package / "donors.toml").write_bytes(overlay)
+        return subprocess.run(
+            [sys.executable, "-B", "-m", "m3.catalogue", "--check"],
+            cwd=self.root, env=dict(os.environ, PYTHONHASHSEED=seed),
+            capture_output=True, text=True, encoding="utf-8")
+
+    def test_invalid_utf8_reports_source_and_byte_before_query(self):
+        project, overlay = self.PROJECT.encode("utf-8"), self.OVERLAY.encode("utf-8")
+        for name, bad_projects, bad_donors, offset in (
+            ("projects.toml", project + b"# \xff", overlay, len(project) + 2),
+            ("donors.toml", project, overlay + b"# \xff", len(overlay) + 2),
+        ):
+            with self.subTest(source=name):
+                result = self.run_raw_cli(bad_projects, bad_donors)
+                if os.environ.get("M3_INTAKE_TRACE") == "1":
+                    print(f"INTAKE caller=test callee=main source={name} phase=exit code={result.returncode} stderr={result.stderr!r}", flush=True)
+                self.assertEqual(2, result.returncode, result.stderr)
+                self.assertEqual("", result.stdout)
+                self.assertEqual(f"M3 donor catalogue error: {name}: invalid UTF-8 at byte {offset}\n", result.stderr)
+
+    def test_invalid_utf8_api_is_catalogue_error(self):
+        project, overlay = self.PROJECT.encode("utf-8"), self.OVERLAY.encode("utf-8")
+        for name, bad_projects, bad_donors, offset in (
+            ("projects.toml", project + b"# \xff", overlay, len(project) + 2),
+            ("donors.toml", project, overlay + b"# \xff", len(overlay) + 2),
+        ):
+            with self.subTest(source=name):
+                self.projects.write_bytes(bad_projects)
+                self.donors.write_bytes(bad_donors)
+                if os.environ.get("M3_INTAKE_TRACE") == "1":
+                    print(f"INTAKE caller=test callee=load_candidates source={name} phase=entry byte={offset}", flush=True)
+                with self.assertRaisesRegex(CatalogueError, f"{name}: invalid UTF-8 at byte {offset}"):
+                    load_candidates(self.projects, self.donors)
+
+    def test_independent_optional_diagnostics_are_stable_across_hash_seeds(self):
+        project, overlay = self.PROJECT.encode("utf-8"), self.OVERLAY.encode("utf-8")
+        bad_fields = (b'benchmark_evidence_url = "https://"\n',
+                      b'license_evidence_url = "https://"\n',
+                      b'test_evidence_url = "https://"\n')
+        observed = []
+        for fields in (bad_fields, tuple(reversed(bad_fields))):
+            for seed in range(1, 13):
+                result = self.run_raw_cli(project, overlay + b"".join(fields), str(seed))
+                if os.environ.get("M3_INTAKE_TRACE") == "1":
+                    print(f"INTAKE caller=test callee=main case=optional_order seed={seed} phase=exit code={result.returncode} diagnostic={result.stderr.strip()!r}", flush=True)
+                self.assertEqual(2, result.returncode, result.stderr)
+                self.assertEqual("", result.stdout)
+                observed.append(result.stderr)
+        expected = "M3 donor catalogue error: known: benchmark_evidence_url must be an https URL\n"
+        self.assertEqual([expected] * 24, observed)
+
+    def test_required_status_evidence_still_precedes_optional_fields(self):
+        overlay = (self.OVERLAY.replace('"candidate"', '"reviewed"')
+                   + 'benchmark_evidence_url = "https://"\n')
+        result = self.run_raw_cli(self.PROJECT.encode("utf-8"), overlay.encode("utf-8"), "7")
+        self.assertEqual(2, result.returncode, result.stderr)
+        self.assertEqual("M3 donor catalogue error: known: review_evidence_url is required for this status\n", result.stderr)
+        self.assertEqual("", result.stdout)
+
+
 if __name__ == "__main__":
     unittest.main()
