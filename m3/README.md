@@ -42,6 +42,14 @@ valid HTTPS references with a hostname, without raw whitespace, control
 characters, backslashes or embedded credentials, and with a valid port if
 specified. Validation is offline; it never establishes that a URL is reachable
 or that its content substantiates a claim. Invalid intake exits with code 2
+and a catalogue diagnostic, rather than a query-time traceback.
+
+Schema version `1` is a TOML integer (not a Boolean or float). Project
+descriptions, when present, are text. Evidence URLs must be structurally
+valid HTTPS references with a hostname, without raw whitespace, control
+characters, backslashes or embedded credentials, and with a valid port if
+specified. Validation is offline; it never establishes that a URL is reachable
+or that its content substantiates a claim. Invalid intake exits with code 2
 and a catalogue diagnostic, rather than a query-time traceback. Both TOML
 inputs must be valid UTF-8; invalid bytes are refused with the source filename
 and zero-based byte offset. Mandatory status evidence keeps its existing
