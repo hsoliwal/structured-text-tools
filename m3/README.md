@@ -36,6 +36,14 @@ problem-category index; default `json` emits an array.
    requires a recipe ID and test evidence URL.
 4. Validate with `--check` and the differential tests before proposing a PR.
 
+Schema version `1` is a TOML integer (not a Boolean or float). Project
+descriptions, when present, are text. Evidence URLs must be structurally
+valid HTTPS references with a hostname, without raw whitespace, control
+characters, backslashes or embedded credentials, and with a valid port if
+specified. Validation is offline; it never establishes that a URL is reachable
+or that its content substantiates a claim. Invalid intake exits with code 2
+and a catalogue diagnostic, rather than a query-time traceback.
+
 No donor code is copied by this index. Candidate discovery is offline and
 deterministic, without an LLM in the hot path. This is groundwork for later
 Java 21/JNI recipe-backed implementations, **not** those implementations.

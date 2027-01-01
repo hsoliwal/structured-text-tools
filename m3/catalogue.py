@@ -11,6 +11,7 @@ import json
 import re
 from pathlib import Path
 from typing import Any, Iterable
+from urllib.parse import urlsplit
 
 try:
     import tomllib
@@ -58,11 +59,32 @@ def _slugs(value: Any, field: str, name: str) -> list[str]:
     return value
 
 
+def _https_evidence_url(value: str) -> bool:
+    """Check only the structural HTTPS evidence reference, without fetching it.
+
+    Preserve ordinary URLs, including query strings, fragments and IPv6. Refuse
+    ambiguous whitespace, controls, credentials, malformed hosts and ports.
+    A structurally valid reference is not proof of reachability or correctness.
+    """
+    if (not value.startswith("https://") or "\\" in value
+            or any(ch.isspace() or ord(ch) < 32 or ord(ch) == 127 for ch in value)):
+        return False
+    try:
+        parsed = urlsplit(value)
+        # Access the port to trigger urllib's numeric/range validation.
+        port = parsed.port
+        return (parsed.scheme == "https" and bool(parsed.hostname)
+                and parsed.username is None and parsed.password is None
+                and (port is None or 0 <= port <= 65535))
+    except ValueError:
+        return False
+
+
 def _evidence(record: dict[str, Any], field: str, name: str) -> None:
     value = record.get(field)
     if not isinstance(value, str) or not value.strip():
         raise CatalogueError(f"{name}: {field} is required for this status")
-    if field.endswith("_url") and not value.startswith("https://"):
+    if field.endswith("_url") and not _https_evidence_url(value):
         raise CatalogueError(f"{name}: {field} must be an https URL")
 
 
@@ -108,7 +130,8 @@ def load_candidates(
     """Return validated candidates in original project order, without mutation."""
     projects = _read_toml(projects_path)
     overlay = _read_toml(donors_path)
-    if set(overlay) != {"schema_version", "donors"} or overlay["schema_version"] != 1:
+    if (set(overlay) != {"schema_version", "donors"}
+            or type(overlay["schema_version"]) is not int or overlay["schema_version"] != 1):
         raise CatalogueError("M3 donor metadata requires schema_version = 1")
     donors = overlay["donors"]
     if not isinstance(donors, dict):
@@ -124,6 +147,7 @@ def load_candidates(
         _validate_donor(name, donors[name])
         if (not isinstance(project, dict) or not isinstance(project.get("url"), str)
                 or not isinstance(project.get("tags"), list)
+                or not isinstance(project.get("descr", ""), str)
                 or any(not isinstance(tag, str) for tag in project["tags"])):
             raise CatalogueError(f"{name}: invalid upstream catalogue record")
         donor = donors[name]
