@@ -46,8 +46,12 @@ class CatalogueError(ValueError):
 
 
 def _read_toml(path: Path) -> dict[str, Any]:
-    with path.open("rb") as source:
-        return tomllib.load(source)
+    """Read strict UTF-8 TOML; retain a source-bound, byte-offset diagnostic."""
+    try:
+        with path.open("rb") as source:
+            return tomllib.load(source)
+    except UnicodeDecodeError as exc:
+        raise CatalogueError(f"{path.name}: invalid UTF-8 at byte {exc.start}") from exc
 
 
 def _slugs(value: Any, field: str, name: str) -> list[str]:
@@ -120,7 +124,8 @@ def _validate_donor(name: str, record: Any) -> None:
         _evidence(record, "recipe_id", name)
         _evidence(record, "test_evidence_url", name)
 
-    for key in _OPTIONAL & record.keys():
+    # Independent optional failures have a stable, source-order-neutral priority.
+    for key in sorted(_OPTIONAL & record.keys()):
         _evidence(record, key, name)
 
 
