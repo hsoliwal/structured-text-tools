@@ -10,6 +10,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(os.environ.get("RENDER_TEST_ROOT", Path(__file__).resolve().parents[1]))
 TARGETS = ("README.md", "sql-based.md")
@@ -32,6 +33,20 @@ if fail:
     sys.stdout.flush()
     print("renderer fixture deliberate failure",file=sys.stderr)
     sys.exit(23)
+if mode == "late-directory":
+    target.unlink()
+    target.mkdir()
+    (target / "witness.txt").write_bytes(b"independent directory")
+elif mode in ("late-symlink", "late-symlink-directory", "stage-symlink"):
+    victim = pathlib.Path("victim-" + target.name).resolve()
+    if mode == "late-symlink-directory":
+        victim.mkdir()
+        (victim / "witness.txt").write_bytes(b"independent directory")
+    else:
+        victim.write_bytes(b"independent file")
+    alias = next(pathlib.Path(".").glob("." + target.name + ".render.*/output")) if mode == "stage-symlink" else target
+    alias.unlink()
+    alias.symlink_to(victim)
 sys.stdout.write("# complete rendered output\n")
 '''
 # Keep the test compatible with Python 3.8, although fixture runs in the local host.
@@ -136,6 +151,66 @@ class AtomicRenderTest(unittest.TestCase):
         self.assertEqual(p.read_bytes(),OUTPUT)
         self.assertEqual(self.run_make("-B","README.md").returncode,0)
         self.assertEqual(p.read_bytes(),OUTPUT);self.no_stage()
+
+    def test_late_directory_refused_without_nested_publication(self):
+        for name in TARGETS:
+            with self.subTest(name=name):
+                r = self.run_make("-B", name, mode="late-directory")
+                p = self.root / name
+                self.assertNotEqual(r.returncode, 0, r.stderr)
+                self.assertEqual((p / "witness.txt").read_bytes(), b"independent directory")
+                self.assertFalse((p / "output").exists())
+                self.no_stage()
+
+    def test_late_symlink_refused_without_replacing_or_following(self):
+        for name, mode in zip(TARGETS, ("late-symlink", "late-symlink-directory")):
+            with self.subTest(name=name):
+                r = self.run_make("-B", name, mode=mode)
+                p = self.root / name
+                self.assertNotEqual(r.returncode, 0, r.stderr)
+                self.assertTrue(p.is_symlink())
+                victim = self.root / ("victim-" + name)
+                if victim.is_dir():
+                    self.assertEqual((victim / "witness.txt").read_bytes(), b"independent directory")
+                    self.assertFalse((victim / "output").exists())
+                else:
+                    self.assertEqual(victim.read_bytes(), b"independent file")
+                self.no_stage()
+
+    def test_staged_alias_never_published(self):
+        for name in TARGETS:
+            with self.subTest(name=name):
+                r = self.run_make("-B", name, mode="stage-symlink")
+                p = self.root / name
+                self.assertNotEqual(r.returncode, 0, r.stderr)
+                self.assertFalse(p.is_symlink())
+                self.assertEqual(p.read_bytes(), ORIGINAL)
+                self.assertEqual((self.root / ("victim-" + name)).read_bytes(), b"independent file")
+                self.no_stage()
+
+    def test_exact_destination_when_directory_appears_at_publisher_entry(self):
+        # Interpose only at publisher invocation, then execute the actual uv.
+        # This tests exact path semantics beyond a pre-publication check.
+        real_uv = shutil.which("uv")
+        self.assertIsNotNone(real_uv, "uv is the existing renderer runtime")
+        bindir = self.root / "bin"
+        bindir.mkdir()
+        interposer = bindir / "uv"
+        interposer.write_text(
+            "#!" + sys.executable + "\nimport os, pathlib, sys\n"
+            "target = pathlib.Path(sys.argv[-1])\n"
+            "target.unlink(); target.mkdir()\n"
+            "(target / 'witness.txt').write_bytes(b'independent directory')\n"
+            "os.execv(" + repr(real_uv) + ", [" + repr(real_uv) + ", *sys.argv[1:]])\n",
+            encoding="utf-8")
+        interposer.chmod(0o755)
+        with patch.dict(os.environ, {"PATH": str(bindir) + os.pathsep + os.environ["PATH"]}):
+            r = self.run_make("-B", "README.md")
+        self.assertNotEqual(r.returncode, 0, r.stderr)
+        p = self.root / "README.md"
+        self.assertEqual((p / "witness.txt").read_bytes(), b"independent directory")
+        self.assertFalse((p / "output").exists())
+        self.no_stage()
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
